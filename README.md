@@ -186,7 +186,7 @@ Schema evolution uses version-aware parsing: unknown schema versions trigger a w
    (real-time)               (incremental)             (star schema)
 ```
 
-All layers coexist as PostgreSQL schemas (not separate databases) — single connection, no cross-DB foreign data wrappers needed.
+All layers coexist as PostgreSQL schemas (not separate databases): single connection, no cross-DB foreign data wrappers needed.
 
 ---
 
@@ -393,7 +393,7 @@ python scripts/run_migrations.py --env dev
 # 5. Seed reference data
 python scripts/seed_data.py --env dev
 
-# 6. Train ML model (optional — generates models/fraud_model.joblib)
+# 6. Train ML model (optional, generates models/fraud_model.joblib)
 python scripts/train_model.py
 
 # 7. Start generating events
@@ -406,7 +406,7 @@ python scripts/verify_pipeline.py
 ### Alternative: ArgoCD GitOps Deploy
 
 ```bash
-# One command — ArgoCD handles everything via Git sync
+# One command: ArgoCD handles everything via Git sync
 make deploy-argocd
 
 # ArgoCD will auto-sync on every git push to main
@@ -420,7 +420,7 @@ make deploy-argocd
 # Grafana (4 dashboards + SLO tracking)
 kubectl port-forward -n streamflow-monitoring svc/kube-prometheus-stack-grafana 3000:80
 
-# Airflow (4 DAGs — 3 Cosmos DbtTaskGroup + 1 maintenance)
+# Airflow (4 DAGs: 3 Cosmos DbtTaskGroup + 1 maintenance)
 kubectl port-forward -n streamflow-orchestration svc/airflow-webserver 8080:8080
 
 # Flink (job dashboard + checkpoints)
@@ -515,7 +515,7 @@ make check              # lint + typecheck + test (all in one)
 | `dbt_quality` | `*/15 min` | Cosmos DbtTaskGroup | Schema + singular dbt tests |
 | `maintenance` | `Daily 03:00` | PostgresOperator | Parallel prune + VACUUM ANALYZE |
 
-All dbt DAGs use Astronomer Cosmos `DbtTaskGroup` with `InvocationMode.SUBPROCESS` — each dbt model runs as a separate Airflow task with per-model retries, lineage, and callbacks.
+All dbt DAGs use Astronomer Cosmos `DbtTaskGroup` with `InvocationMode.SUBPROCESS`, so each dbt model runs as a separate Airflow task with per-model retries, lineage, and callbacks.
 
 ---
 
@@ -540,7 +540,7 @@ Push to main/PR
     ├── Type Check (mypy --strict)
     ├── Security Scan (pip-audit via requirements.txt)
     ├── K8s Validate (kubeval --strict)
-    ├── dbt Validate (dbt parse — syntax only, no DB)
+    ├── dbt Validate (dbt parse: syntax only, no DB)
     └── Docker Build (PyFlink + Generator + Airflow-dbt images)
             │
             ▼ (after lint + typecheck pass)
