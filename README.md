@@ -2,7 +2,7 @@
 
 **Real-time Streaming Fraud Detection Platform for E-commerce**
 
-Production-grade event-driven architecture built with Apache Kafka, Apache Flink, Apache Airflow, and PostgreSQL on Kubernetes. Features ML-augmented fraud detection, Dead Letter Queue, SLO-based monitoring, ArgoCD GitOps, and full observability stack.
+Portfolio project on synthetic data: an event-driven architecture built with Apache Kafka, Apache Flink, Apache Airflow, and PostgreSQL on Kubernetes. Features ML-augmented fraud detection, Dead Letter Queue, SLO-based monitoring, ArgoCD GitOps, and full observability stack.
 
 [![CI](https://github.com/arthurmgraf/streamflow-analytics/actions/workflows/ci.yaml/badge.svg)](https://github.com/arthurmgraf/streamflow-analytics/actions)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
