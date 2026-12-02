@@ -11,7 +11,7 @@ spec:
   project: default
 
   source:
-    repoURL: https://github.com/arthurmaiagraf/streamflow-analytics.git
+    repoURL: https://github.com/arthurmgraf/streamflow-analytics.git
     targetRevision: main
     path: k8s
     kustomize:
