@@ -44,6 +44,13 @@ StreamFlow solves this with an event-driven streaming pipeline: transactions flo
 
 ## Architecture
 
+![StreamFlow Analytics architecture: Kafka, Flink, PostgreSQL, Airflow and dbt on K3s](diagrams/architecture.png)
+
+Solid boxes are the pipeline in this repository. Dashed boxes have code or manifests but are not wired into it yet. Editable source: [architecture.excalidraw](diagrams/architecture.excalidraw).
+
+<details>
+<summary>Text version</summary>
+
 ```
                                     ┌──────────────────────────────────────┐
                                     │        K3s CLUSTER (Single-Node)     │
@@ -99,6 +106,8 @@ StreamFlow solves this with an event-driven streaming pipeline: transactions flo
                                     │  └─────────────────────────────┘    │
                                     └──────────────────────────────────────┘
 ```
+
+</details>
 
 ---
 
