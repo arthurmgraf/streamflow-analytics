@@ -2,7 +2,7 @@
 
 **Real-time Streaming Fraud Detection Platform for E-commerce**
 
-Portfolio project on synthetic data: an event-driven architecture built with Apache Kafka, Apache Flink, Apache Airflow, and PostgreSQL on Kubernetes. Features ML-augmented fraud detection, Dead Letter Queue, SLO-based monitoring, ArgoCD GitOps, and full observability stack.
+Portfolio project on synthetic data: an event-driven architecture built with Apache Kafka, Apache Flink, Apache Airflow, and PostgreSQL on Kubernetes. It covers rule-based fraud detection with per-customer Flink state, dbt models run by Airflow, SLO alert rules, Terraform and ArgoCD GitOps. See [Status](#status) for what is wired and what is still missing.
 
 [![CI](https://github.com/arthurmgraf/streamflow-analytics/actions/workflows/ci.yaml/badge.svg)](https://github.com/arthurmgraf/streamflow-analytics/actions)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
@@ -15,30 +15,47 @@ Portfolio project on synthetic data: an event-driven architecture built with Apa
 
 ## Why This Project Exists
 
-A Brazilian e-commerce company with 200+ stores (physical + online) needs to:
+The scenario is a fictional Brazilian e-commerce company with physical and online stores that needs to:
 
-- **Detect fraud** in credit card transactions within 30 seconds
-- **Score anomalies** using ML (Isolation Forest) combined with rule-based detection
-- **Handle failures gracefully** with Dead Letter Queue and schema evolution
-- **Serve dashboards** with fresh data (< 1 minute latency)
+- **Detect fraud** in card transactions within seconds, not in a nightly batch
+- **Keep analytics tables** refreshed every hour
+- **Explain every alert** by the rules that triggered it
 - **Run on $0 budget** using on-premise K3s
 
-StreamFlow solves this with an event-driven streaming pipeline: transactions flow through Kafka, are processed by Flink with fault-tolerant keyed state (KeyedProcessFunction + RocksDB), scored by ML + 5 business rules, persisted in PostgreSQL using Medallion architecture, orchestrated by Airflow, deployed via ArgoCD GitOps, and monitored with SLO-based Prometheus alerting.
+Transactions flow through Kafka, are processed by Flink with keyed state (KeyedProcessFunction + RocksDB), scored by 5 business rules, persisted in PostgreSQL using Medallion architecture, transformed by dbt under Airflow, and described as code with Terraform and ArgoCD.
 
 ---
 
-## Key Metrics
+## Key Facts
 
-| Metric | Value |
-|--------|-------|
-| End-to-End Latency | < 30 seconds |
-| Throughput | 10,000+ events/second |
-| Infrastructure Cost | $0 (on-premise K3s) |
-| Test Coverage | > 80% (286 tests) |
-| Fraud Detection | 5 rules + ML (Isolation Forest) |
-| Deployment | ArgoCD GitOps with auto-sync |
-| Checkpointing | EXACTLY_ONCE with RocksDB |
-| SLO Target | 99.5% availability |
+| Item | Value |
+|------|-------|
+| Data | Synthetic; event rate and fraud share are set in `config/` |
+| Fraud Detection | 5 weighted rules, alert when score >= 0.7 |
+| Checkpointing | EXACTLY_ONCE every 60 s with RocksDB |
+| Tests | 277 passing in CI, 91% coverage (gate at 80%) |
+| Deployment | Terraform modules + ArgoCD Application with auto-sync |
+| SLO Targets | 99.5% availability, p99 processing < 5 s (targets, not measurements) |
+| Infrastructure Cost | $0 (single-node K3s) |
+
+---
+
+## Status
+
+| Part | State |
+|------|-------|
+| Event generator, fraud rules, per-customer state, event schemas | Written and tested |
+| Flink pipelines (Kafka source, JDBC and Kafka sinks) | Written; the pipeline builders have no automated test yet |
+| dbt models and Airflow DAGs | Written; dbt is parsed and the DAG files are tested in CI, without a database |
+| Terraform modules, K8s manifests, ArgoCD Application | Written; Kafka, security and monitoring manifests are checked in CI |
+| Flink job launcher | **Missing**: the job modules have no `__main__`, so the FlinkDeployments do not start a pipeline yet |
+| Dead Letter Queue | Topic, record builder and contract tests exist; no job writes to it yet, malformed events are logged and skipped |
+| ML score (Isolation Forest) | Training script, features and scorer exist; the fraud job does not call them yet |
+| Real-time aggregator | Topic and manifest only, no job code yet |
+| Blacklist (FR-005) | Rule exists; nothing loads the list in the Flink job yet |
+| `streamflow_*` metrics | Names defined and used by alerts, SLOs and the fraud dashboard; the jobs do not export them yet |
+
+There is no live environment at the moment.
 
 ---
 
@@ -46,7 +63,7 @@ StreamFlow solves this with an event-driven streaming pipeline: transactions flo
 
 ![StreamFlow Analytics architecture: Kafka, Flink, PostgreSQL, Airflow and dbt on K3s](diagrams/architecture.png)
 
-Solid boxes are the pipeline in this repository. Dashed boxes have code or manifests but are not wired into it yet. Editable source: [architecture.excalidraw](diagrams/architecture.excalidraw).
+Solid boxes are the designed data path, implemented in this repository. Dashed boxes have code or manifests but are not wired into it yet (details in [Status](#status)). Editable source: [architecture.excalidraw](diagrams/architecture.excalidraw).
 
 <details>
 <summary>Text version</summary>
@@ -59,25 +76,25 @@ Solid boxes are the pipeline in this repository. Dashed boxes have code or manif
 ┌─────────────────┐                 ├──────────────────────────────────────┤
 │  Event Sources   │                │                                      │
 │ ─────────────── │  Kafka Producer │  streamflow-kafka (Strimzi/KRaft)   │
-│ POS Terminals   │ ──────────────▶ │  ┌──────────────────────────────┐   │
-│ Website         │                 │  │ transactions.raw (3 partitions)│   │
-│ Mobile App      │                 │  │ fraud.alerts                  │   │
-│ Synthetic Gen   │                 │  │ metrics.realtime              │   │
-│                 │                 │  │ streamflow.dlq (Dead Letter)  │   │
+│ Synthetic Gen   │ ──────────────▶ │  ┌──────────────────────────────┐   │
+│ (POS, website,  │                 │  │ transactions.raw (3 partitions)│   │
+│  mobile app)    │                 │  │ fraud.alerts                  │   │
+│                 │                 │  │ metrics.realtime (planned)    │   │
+│                 │                 │  │ streamflow.dlq (planned)      │   │
 └─────────────────┘                 │  └──────────────┬───────────────┘   │
                                     │                 │                    │
                                     │  streamflow-processing (Flink K8s)  │
                                     │  ┌──────────────▼───────────────┐   │
                                     │  │ transaction-processor        │   │
                                     │  │   └─▶ Parse + Validate      │   │
-                                    │  │   └─▶ DLQ (malformed events)│   │
+                                    │  │   └─▶ DLQ (planned)         │   │
                                     │  │                              │   │
                                     │  │ fraud-detector (KeyedProcess)│   │
-                                    │  │   └─▶ 5 Rules + ML Score   │   │
+                                    │  │   └─▶ 5 Rules (ML planned) │   │
                                     │  │   └─▶ RocksDB State        │   │
                                     │  │   └─▶ EXACTLY_ONCE         │   │
                                     │  │                              │   │
-                                    │  │ realtime-aggregator          │   │
+                                    │  │ realtime-aggregator (planned)│   │
                                     │  │   └─▶ Windowed Metrics     │   │
                                     │  └──────────────┬───────────────┘   │
                                     │                 │                    │
@@ -113,9 +130,9 @@ Solid boxes are the pipeline in this repository. Dashed boxes have code or manif
 
 ## Fraud Detection Engine
 
-### Hybrid Approach: Rules + ML
+### Rules
 
-The fraud detector uses a `KeyedProcessFunction` with fault-tolerant state backed by RocksDB. Each customer's state (transaction history, statistics, location) is checkpointed with EXACTLY_ONCE semantics.
+The fraud detector uses a `KeyedProcessFunction` with fault-tolerant state backed by RocksDB. Each customer's state (running statistics, velocity window, last location) is checkpointed with EXACTLY_ONCE semantics.
 
 **5 Business Rules:**
 
@@ -125,24 +142,26 @@ The fraud detector uses a `KeyedProcessFunction` with fault-tolerant state backe
 | Velocity | FR-002 | > 5 transactions in 10-minute window | 0.25 |
 | Geographic | FR-003 | Impossible travel (> 500km in < 1 hour, Haversine) | 0.20 |
 | Time Anomaly | FR-004 | Unusual hour (z-score > 2.0 via Welford's algorithm) | 0.15 |
-| Blacklist | FR-005 | Customer or store on fraud list | 0.10 |
+| Blacklist | FR-005 | Customer on fraud list (list loading not wired yet) | 0.10 |
 
-**ML Scoring (FR-006):**
+**Final Score:** Weighted average of the rules that triggered. An alert is generated when `score >= 0.7`, sent to the `fraud.alerts` topic and to `bronze.raw_fraud_alerts`.
+
+### ML Score (FR-006, not wired yet)
+
+The training script, the feature extraction and the scorer are in the repository and tested. The Flink job does not call them yet.
 
 | Component | Detail |
 |-----------|--------|
 | Algorithm | Isolation Forest (unsupervised anomaly detection) |
 | Features | 6-dimensional vector: amount_zscore, velocity_count, time_deviation, geo_speed_kmh, is_blacklisted, amount_ratio |
 | Training | Offline on synthetic data (10k transactions) |
-| Integration | `score_final = alpha * ml_score + (1 - alpha) * rules_score` (alpha=0.3) |
+| Planned integration | `score_final = alpha * ml_score + (1 - alpha) * rules_score` (alpha=0.3) |
 | Score Range | Normalized to [0, 1] via decision_function mapping |
-
-**Final Score:** Weighted combination of rules + ML. Alert generated when `score >= 0.7`.
 
 ### State Management
 
 ```
-CustomerFraudState (per customer_id, in RocksDB ValueState)
+CustomerFraudState (per customer_id, in RocksDB ValueState and ListState)
 ├── amount_stats: RunningStats  (Welford's online algorithm, O(1) memory)
 ├── hour_stats: RunningStats    (transaction hour distribution)
 ├── last_location: GeoLocation  (lat, lon, timestamp)
@@ -154,9 +173,9 @@ CustomerFraudState (per customer_id, in RocksDB ValueState)
 
 ---
 
-## Dead Letter Queue
+## Dead Letter Queue (not wired yet)
 
-Malformed events are routed to a Dead Letter Queue instead of being silently dropped:
+Today `transaction-processor` logs malformed events and skips them. The `streamflow.dlq` topic, the record builder (`common/dlq.py`) and its contract tests are ready. This is the target flow:
 
 ```
 transactions.raw ──▶ transaction-processor
@@ -171,28 +190,26 @@ transactions.raw ──▶ transaction-processor
                                           └── schema_version (forward-compatible)
 ```
 
-Schema evolution uses version-aware parsing: unknown schema versions trigger a warning but attempt best-effort parsing, ensuring forward compatibility during rolling upgrades.
+`common/serialization.py` adds version-aware parsing: an unknown schema version triggers a warning and a best-effort parse. It is tested but not used by the jobs yet.
 
 ---
 
 ## Data Model: Medallion Architecture
 
 ```
-┌──────────────────┐      ┌──────────────────┐      ┌──────────────────┐
-│   BRONZE LAYER   │      │   SILVER LAYER   │      │    GOLD LAYER    │
-│   (Raw Events)   │      │   (Cleaned)      │      │  (Star Schema)   │
-│ ──────────────── │      │ ──────────────── │      │ ──────────────── │
-│ raw_transactions │ ───▶ │ clean_transactions│ ───▶ │ fact_transactions│
-│ raw_fraud_alerts │      │ customers        │      │ fact_fraud_alerts│
-│                  │      │ stores           │      │ dim_customer     │
-│                  │      │ products         │      │ dim_store        │
-│                  │      │                  │      │ dim_product      │
-│                  │      │                  │      │ dim_date         │
-│                  │      │                  │      │ agg_hourly_sales │
-│                  │      │                  │      │ agg_daily_fraud  │
-└──────────────────┘      └──────────────────┘      └──────────────────┘
-   Flink JDBC Sink           Airflow @hourly           Airflow @hourly
-   (real-time)               (incremental)             (star schema)
+┌──────────────────┐      ┌───────────────────┐      ┌──────────────────┐
+│   BRONZE LAYER   │      │   SILVER LAYER    │      │    GOLD LAYER    │
+│   (Raw Events)   │      │   (Cleaned)       │      │  (Star Schema)   │
+│ ──────────────── │      │ ───────────────── │      │ ──────────────── │
+│ raw_transactions │ ───▶ │ stg_transactions  │ ───▶ │ fct_transactions │
+│ raw_fraud_alerts │      │ stg_fraud_alerts  │      │ fct_fraud_alerts │
+│                  │      │ int_customer_stats│      │ dim_customer     │
+│                  │      │                   │      │ dim_store        │
+│                  │      │                   │      │ agg_hourly_sales │
+│                  │      │                   │      │ agg_daily_fraud  │
+└──────────────────┘      └───────────────────┘      └──────────────────┘
+   Flink JDBC sink           dbt, @hourly               dbt, @hourly
+   (streaming)               (staging incremental)      (star schema)
 ```
 
 All layers coexist as PostgreSQL schemas (not separate databases): single connection, no cross-DB foreign data wrappers needed.
@@ -205,16 +222,16 @@ All layers coexist as PostgreSQL schemas (not separate databases): single connec
 |----------|-----------|---------|
 | **Streaming** | Apache Kafka (Strimzi, KRaft) | Event backbone, no ZooKeeper |
 | **Processing** | Apache Flink (PyFlink, K8s Operator) | KeyedProcessFunction, RocksDB state, EXACTLY_ONCE |
-| **ML** | scikit-learn (Isolation Forest) | Unsupervised anomaly detection |
+| **ML** | scikit-learn (Isolation Forest) | Unsupervised anomaly detection, trained offline (not wired into Flink yet) |
 | **Orchestration** | Apache Airflow (LocalExecutor) | Cosmos DbtTaskGroup DAGs, SLA, callbacks |
 | **Transforms** | dbt-core + dbt-postgres (Cosmos) | Medallion transforms with lineage and testing |
 | **Database** | PostgreSQL 16 (CloudNativePG) | Medallion architecture (Bronze/Silver/Gold) |
 | **Infrastructure** | K3s + Terraform + Terragrunt | Operator-native Kubernetes, IaC |
 | **Deployment** | ArgoCD | GitOps with auto-sync, self-heal, prune |
-| **Monitoring** | Prometheus + Grafana | 4 dashboards, 9 alert rules, 5 SLOs |
+| **Monitoring** | Prometheus + Grafana | 4 dashboards, 9 alert rules, 5 SLO alerts |
 | **Security** | NetworkPolicies + PDBs | Namespace isolation, non-root pods |
-| **CI/CD** | GitHub Actions | 8 jobs: lint, typecheck, test matrix, security, dbt, docker, K8s |
-| **Quality** | ruff + mypy --strict + pytest | Zero warnings, zero type errors, 286+ tests |
+| **CI/CD** | GitHub Actions | 7 jobs: lint, typecheck, test matrix, security, dbt, docker, K8s |
+| **Quality** | ruff + mypy --strict + pytest | Lint, strict typing and 277 passing tests in CI |
 
 ---
 
@@ -230,8 +247,8 @@ All layers coexist as PostgreSQL schemas (not separate databases): single connec
 | 006 | Code Structure | Python monorepo | Shared Pydantic models, single test suite |
 | 007 | Terraform State | Local backend | Single developer, $0 cost |
 | 008 | Fraud State | KeyedProcessFunction + RocksDB | Fault-tolerant, survives restarts, EXACTLY_ONCE |
-| 009 | ML Integration | Offline training, online scoring | Isolation Forest loaded in Flink open(), scored per-event |
-| 010 | Error Handling | Dead Letter Queue | Never lose data, investigate failures later |
+| 009 | ML Integration | Offline training, online scoring | Isolation Forest to be loaded in Flink open() and scored per event (not wired yet) |
+| 010 | Error Handling | Dead Letter Queue | Never lose data, investigate failures later (not wired yet) |
 | 011 | Deployment | ArgoCD GitOps | Auto-sync, self-heal, declarative, audit trail |
 | 012 | Monitoring | SLO-based with error budgets | 99.5% availability, p99 latency < 5s |
 | 013 | Data Transforms | dbt over raw SQL | Lineage, schema tests, incremental models |
@@ -253,22 +270,22 @@ streamflow-analytics/
 │   │   ├── store.py                     #   Store reference
 │   │   └── fraud_alert.py               #   Alert with FR-001..FR-006
 │   ├── flink_jobs/                      # PyFlink streaming jobs
-│   │   ├── transaction_processor.py     #   Kafka -> validate -> Bronze (DLQ for invalid)
+│   │   ├── transaction_processor.py     #   Kafka -> validate -> Bronze
 │   │   ├── fraud_detector.py            #   FraudRuleEvaluator (5 rules, pure Python)
 │   │   ├── fraud_detector_function.py   #   KeyedProcessFunction (Flink state)
 │   │   ├── fraud_pipeline.py            #   Pipeline builder (source -> keyed -> sinks)
 │   │   ├── common/
 │   │   │   ├── state.py                 #   CustomerFraudState, RunningStats, GeoLocation
 │   │   │   ├── serialization.py         #   Schema-versioned JSON serialization
-│   │   │   ├── dlq.py                   #   Dead Letter Queue record builder
+│   │   │   ├── dlq.py                   #   Dead Letter Queue record builder (not wired yet)
 │   │   │   └── schemas.py              #   Flink SQL schema definitions
 │   │   └── ml/
 │   │       ├── feature_engineering.py   #   6-feature vector extraction
-│   │       └── model_scorer.py          #   Isolation Forest scorer [0,1]
+│   │       └── model_scorer.py          #   Isolation Forest scorer [0,1] (not wired yet)
 │   ├── dags/                            # Airflow DAGs (Cosmos DbtTaskGroup)
 │   │   ├── dbt_staging.py              #   Bronze -> Silver via Cosmos
 │   │   ├── dbt_marts.py                #   Silver -> Gold via Cosmos
-│   │   ├── dbt_quality.py              #   Schema + singular dbt tests
+│   │   ├── dbt_quality.py              #   Singular dbt tests
 │   │   ├── maintenance.py               #   Prune + VACUUM with notifications
 │   │   └── common/callbacks.py          #   Shared failure/success/SLA callbacks
 │   ├── generators/                      # Synthetic data generation
@@ -284,7 +301,7 @@ streamflow-analytics/
 │       └── metrics.py                   #   Business metrics collector
 │
 ├── tests/
-│   ├── unit/                            # 14 test files, 190+ tests
+│   ├── unit/                            # 14 test files, 208 tests
 │   │   ├── test_models.py               #   Pydantic model validation
 │   │   ├── test_fraud_detector.py       #   FraudRuleEvaluator rules
 │   │   ├── test_fraud_rule_evaluator.py #   Renamed evaluator tests
@@ -328,7 +345,7 @@ streamflow-analytics/
 │
 ├── k8s/
 │   ├── kafka/kafka-topics.yaml          #   4 KafkaTopics (incl. DLQ)
-│   ├── flink/                           #   3 FlinkDeployments
+│   ├── flink/                           #   3 FlinkDeployments (aggregator has no job code yet)
 │   │   ├── fraud-detector.yaml          #     RocksDB, EXACTLY_ONCE, savepoint
 │   │   ├── transaction-processor.yaml   #     Security context, Prometheus
 │   │   └── realtime-aggregator.yaml     #     Non-root, capabilities dropped
@@ -365,10 +382,10 @@ streamflow-analytics/
 ├── config/                              #   YAML configurations
 ├── docs/                                #   ARCHITECTURE, FRAUD_DETECTION, RUNBOOK, ADRs
 ├── .github/workflows/
-│   ├── ci.yaml                          #   8 jobs: lint, type, test, security, dbt, docker, K8s
+│   ├── ci.yaml                          #   7 jobs: lint, type, test, security, dbt, docker, K8s
 │   └── deploy.yaml                      #   ArgoCD/kubectl deploy + smoke tests
 ├── pyproject.toml                       #   ruff, mypy, pytest config
-└── Makefile                             #   Dev commands (18 targets)
+└── Makefile                             #   Dev commands (15 targets)
 ```
 
 ---
@@ -383,6 +400,8 @@ streamflow-analytics/
 - kubectl configured for your cluster
 
 ### Quick Setup
+
+Steps 1, 6 and `generate_events.py --dry-run` work without a cluster. Step 3 applies the manifests, but the Flink jobs need the launcher listed in [Status](#status) before data reaches PostgreSQL.
 
 ```bash
 # 1. Clone and install
@@ -406,7 +425,7 @@ python scripts/seed_data.py --env dev
 python scripts/train_model.py
 
 # 7. Start generating events
-python scripts/generate_events.py --rate 100 --duration 600
+python scripts/generate_events.py --events-per-second 100 --duration 600
 
 # 8. Verify everything
 python scripts/verify_pipeline.py
@@ -444,13 +463,13 @@ kubectl port-forward svc/argocd-server -n argocd 8443:443
 ## Testing
 
 ```bash
-# Full test suite (286 tests)
+# Full test suite (279 tests: 277 run, 2 skipped)
 make test
 
 # By category
-make test-unit          # Unit tests (160+ tests)
-make test-contract      # Schema contract tests (48 tests)
-make test-integration   # Cross-module integration (10 tests)
+make test-unit          # Unit tests (208 tests)
+make test-contract      # Schema contract tests (56 tests)
+make test-integration   # Cross-module integration (15 tests)
 
 # With coverage
 make test-cov           # Fails if < 80% coverage
@@ -465,10 +484,10 @@ make check              # lint + typecheck + test (all in one)
 
 | Category | Tests | Purpose |
 |----------|-------|---------|
-| **Unit** | 190+ | Individual function/class behavior + chaos + dbt DAGs |
-| **Contract** | 48 | Schema compatibility between producers/consumers |
-| **Integration** | 14 | Cross-module flows (Generator -> Engine -> Alert) |
-| **Chaos** | 34 | State corruption, extreme inputs, ML degradation |
+| **Unit** | 208 | Individual function/class behavior + chaos + dbt DAGs |
+| **Contract** | 56 | Schema compatibility between producers/consumers |
+| **Integration** | 15 | Cross-module flows (Generator -> Engine -> Alert) |
+| **Chaos** | 38 of the unit tests | State corruption, extreme inputs, ML degradation |
 
 **Contract tests** guarantee that schema changes don't break downstream consumers. They validate:
 - Required fields and validation rules
@@ -489,29 +508,31 @@ make check              # lint + typecheck + test (all in one)
 | **Flink Processing** | Records/sec, checkpoint duration, backpressure |
 | **Fraud Monitoring** | Alert count, fraud rate, rule breakdown, ML scores |
 
+The fraud dashboard, the two business alerts and the SLOs read `streamflow_*` metrics, which the jobs do not export yet.
+
 ### Alert Rules (9)
 
 | Alert | Condition | Severity |
 |-------|-----------|----------|
-| KafkaConsumerLagHigh | Lag > 10,000 events | Warning |
-| KafkaBrokerDown | Broker offline > 2 min | Critical |
-| FlinkJobNotRunning | Job state != RUNNING > 5 min | Critical |
-| FlinkCheckpointFailing | No checkpoint > 10 min | Warning |
-| PostgresHighConnections | > 80% connections used | Warning |
-| PostgresPVCNearlyFull | Disk > 80% | Critical |
-| HighFraudRate | > 5% fraud in 1 hour | Warning |
-| PipelineLatencyHigh | E2E latency > 60s | Warning |
-| AirflowDAGFailure | DAG failure | Warning |
+| KafkaConsumerLagHigh | Lag > 10,000 events for 5 min | Warning |
+| KafkaBrokerDown | Broker down for 2 min | Critical |
+| FlinkJobFailed | Job uptime = 0 for 5 min | Critical |
+| FlinkCheckpointFailing | Checkpoint duration unchanged in 10 min, for 15 min | Warning |
+| FlinkJobRestartsTooHigh | > 3 restarts in 1 hour | Warning |
+| PostgreSQLDown | Database down for 2 min | Critical |
+| PostgreSQLDiskUsageHigh | Database size > 8 GB | Warning |
+| FraudRateSpike | > 10% fraud rate over 5 min | Warning |
+| NoTransactionsProcessed | No transactions in 15 min | Warning |
 
 ### SLO Definitions (5)
 
-| SLO | Target | Window |
+| SLO alert | Fires when | For |
 |-----|--------|--------|
-| Availability | 99.5% | 30 days |
-| Latency (p99) | < 5 seconds | 5 min |
-| Data Freshness | < 5 minutes | 10 min |
-| Error Budget | Monthly burn rate | 30 days |
-| Fraud Detection (p95) | < 2 seconds | 5 min |
+| Availability | Success rate < 99.5% | 10 min |
+| Latency (p99) | > 5 seconds | 10 min |
+| Data Freshness | No data processed for 5 minutes | 5 min |
+| Error Budget | < 25% of the 30-day budget left | 1 hour |
+| Fraud Detection (p95) | > 2 seconds | 10 min |
 
 ---
 
@@ -521,7 +542,7 @@ make check              # lint + typecheck + test (all in one)
 |-----|----------|--------|----------|
 | `dbt_staging` | `@hourly` | Cosmos DbtTaskGroup | Bronze -> Silver, per-model tasks, SLA |
 | `dbt_marts` | `@hourly` | Cosmos DbtTaskGroup | Silver -> Gold, ExternalTaskSensor waits for staging |
-| `dbt_quality` | `*/15 min` | Cosmos DbtTaskGroup | Schema + singular dbt tests |
+| `dbt_quality` | `*/15 min` | Cosmos DbtTaskGroup | Singular dbt tests (freshness, positive amounts) |
 | `maintenance` | `Daily 03:00` | PostgresOperator | Parallel prune + VACUUM ANALYZE |
 
 All dbt DAGs use Astronomer Cosmos `DbtTaskGroup` with `InvocationMode.SUBPROCESS`, so each dbt model runs as a separate Airflow task with per-model retries, lineage, and callbacks.
@@ -540,7 +561,7 @@ All dbt DAGs use Astronomer Cosmos `DbtTaskGroup` with `InvocationMode.SUBPROCES
 
 ---
 
-## CI/CD Pipeline (8 Jobs)
+## CI/CD Pipeline (7 Jobs)
 
 ```
 Push to main/PR
@@ -584,7 +605,7 @@ Push to main/PR
 
 **Arthur Maia Graf**
 
-Staff Data Engineer | Kafka | Flink | Airflow | PostgreSQL | Kubernetes | ML
+Lead Data Engineer
 
 ---
 
