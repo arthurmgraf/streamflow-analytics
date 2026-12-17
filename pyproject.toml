@@ -35,7 +35,7 @@ dev = [
     "ruff>=0.4.0",
     "mypy>=1.9.0",
     "pre-commit>=3.7.0",
-    "types-PyYAML>=6.0",
+    "types-PyYAML>=6.0.12.20260408",
     "types-psycopg2>=2.9",
 ]
 ml = [
